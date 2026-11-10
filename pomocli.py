@@ -1096,7 +1096,12 @@ def main() -> None:
 
     # Use the terminal's preferred encoding so curses can draw the Unicode
     # progress bar and art instead of falling back to ASCII "?" glyphs.
-    locale.setlocale(locale.LC_ALL, "")
+    # Bare containers may have no locale configured at all; keep running
+    # in the default C locale rather than crashing before startup.
+    try:
+        locale.setlocale(locale.LC_ALL, "")
+    except locale.Error:
+        pass
     # Necessary but not sufficient: on macOS a terminfo entry advertising `rep`
     # still shatters runs of block glyphs. Must run before curses.wrapper,
     # because initscr() reads TERM at that moment. A no-op off macOS.
