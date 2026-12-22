@@ -661,32 +661,54 @@ class TimerLayout(NamedTuple):
     time_y: int
     bar_y: int
     art_y: int
+    art_x: int
+    task_w: int
     art: List[str]
 
 
 def timer_layout(h: int, w: int, use_unicode: bool) -> TimerLayout:
     """
-    Fit the timer to an h x w window. The art matters more than the spacing:
-    take the largest version that fits with the blank lines removed, then put
-    the blank lines back only if that same art still fits with them. Art never
-    reaches the footer (rows h-3 and h-2) or the border; if nothing fits, it
-    is left out rather than clipped.
+    Fit the timer to an h x w window. The full tomato goes under the progress
+    bar. On windows too short for it, the ASCII art goes to the right of the
+    bar if there is width to spare, and under it otherwise. The largest art
+    that fits wins; if none does, it is left out rather than clipped.
+
+    Art under the bar stays above the footer (rows h-3 and h-2). Art beside it
+    starts well right of the footer, so it only has to stay inside the border.
+    Blank lines between the text rows are kept whenever they fit.
     """
     spaced = (2, 4, 6, 8, 10)
     compact = (1, 2, 3, 4, 5)
+    task_w = max(0, w - 4)
+    # Width of the progress bar line: 30 cells, " 100%", and ASCII's brackets
+    bar_len = 35 if use_unicode else 37
+    short = compact[-1] + len(UNICODE_ART) > h - 3
     if use_unicode:
         candidates = [UNICODE_ART, COW_ART, ASCII_ART]
     else:
         candidates = [ASCII_ART]
 
     for art in candidates:
-        if compact[-1] + len(art) <= h - 3 and len(art[0]) <= w - 2:
-            rows = spaced if spaced[-1] + len(art) <= h - 3 else compact
-            return TimerLayout(*rows, art)
+        art_h, art_w = len(art), len(art[0])
+
+        side_x = (w - bar_len) // 2 + bar_len + 3
+        if (short and art is not UNICODE_ART
+                and art_h <= h - 2 and side_x + art_w <= w - 1):
+            rows = spaced if spaced[-2] < h - 3 else compact
+            _, task_y, _, bar_y, _ = rows
+            # Centered on the bar, but kept inside the border
+            art_y = max(1, min(bar_y - art_h // 2, h - 1 - art_h))
+            if art_y <= task_y < art_y + art_h:
+                task_w = side_x - 3     # end the task short of the art
+            return TimerLayout(*rows[:4], art_y, side_x, task_w, art)
+
+        if compact[-1] + art_h <= h - 3 and art_w <= w - 2:
+            rows = spaced if spaced[-1] + art_h <= h - 3 else compact
+            return TimerLayout(*rows, (w - art_w) // 2, task_w, art)
 
     # No art fits. Keep the text spaced out if it still clears the footer.
     rows = spaced if spaced[-2] < h - 3 else compact
-    return TimerLayout(*rows, [])
+    return TimerLayout(*rows, 0, task_w, [])
 
 
 def run_timer(stdscr, seconds: int, label: str, task: str,
@@ -730,10 +752,10 @@ def run_timer(stdscr, seconds: int, label: str, task: str,
             # Task line (new)
             task_line = f"Task: {task}"
             # Keep it from overflowing and avoid wrapping weirdness
-            if len(task_line) > (w - 4):
-                task_line = task_line[: max(0, w - 7)] + "..."
+            if len(task_line) > layout.task_w:
+                task_line = task_line[: max(0, layout.task_w - 3)] + "..."
             try:
-                stdscr.addstr(layout.task_y, 2, task_line[: max(0, w - 4)])
+                stdscr.addstr(layout.task_y, 2, task_line[: layout.task_w])
             except curses.error:
                 pass
 
@@ -743,9 +765,12 @@ def run_timer(stdscr, seconds: int, label: str, task: str,
             else:
                 center_text(stdscr, layout.bar_y, f"[{bar}] {int(percent * 100):3d}%")
 
-            # Render each line of the (Unicode or ASCII) art, centered
+            # Render the art, either under the bar or to the right of it
             for i, line in enumerate(layout.art):
-                center_text(stdscr, layout.art_y + i, line)
+                try:
+                    stdscr.addstr(layout.art_y + i, layout.art_x, line)
+                except curses.error:
+                    pass
 
             attr_footer = curses.color_pair(3) if curses.has_colors() else 0
             try:
