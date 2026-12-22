@@ -5,7 +5,8 @@ A curses-based Pomodoro CLI with:
 - Start Pomodoro (pick a recent task or enter a new one -> work timer -> break timer)
 - Complete a Pomodoro early with Enter (logged as COMPLETE EARLY)
 - View previous pomodoros (from a text log file), and edit their task text
-- Settings (work/break durations, log directory, ASCII/Unicode graphics)
+- Settings (work/break durations, log directory, ASCII/Unicode graphics,
+  clearing the log)
 
 Files live under ~/.pomocli by default (override with POMOCLI_DIR).
 Set POMOCLI_KEEP_TERM=1 to skip the macOS `rep` workaround (see neutralize_rep).
@@ -495,7 +496,12 @@ def prompt_input(stdscr, title: str, prompt: str, initial: str = "") -> Optional
 
 
 def menu(stdscr, title: str, options: List[str], footer: str = "[q]: back/quit",
-         corner: str = "") -> int:
+         corner: str = "", body: Sequence[str] = ()) -> int:
+    """Show `options` and return the chosen index, or -1 if the user backed out.
+
+    `body` is text drawn above the options. It is dropped when the window is
+    too short for both, since hiding an option is worse than hiding the text.
+    """
     idx = 0
     while True:
         draw_frame(stdscr, title)
@@ -517,6 +523,15 @@ def menu(stdscr, title: str, options: List[str], footer: str = "[q]: back/quit",
                 pass
 
         start_y = 3
+        if body and start_y + len(body) + 1 + len(options) <= h - 3:
+            for line in body:
+                try:
+                    stdscr.addstr(start_y, 2, line[: w - 4])
+                except curses.error:
+                    pass
+                start_y += 1
+            start_y += 1
+
         for i, opt in enumerate(options):
             y = start_y + i
             if y >= h - 3:
@@ -968,6 +983,37 @@ def view_log(stdscr) -> None:
 # -----------------------------
 # Settings
 # -----------------------------
+def clear_log(stdscr) -> None:
+    """Ask twice, then empty the log.
+
+    Both prompts start on the "No" option, so leaning on Enter keeps the log.
+    This works on LOG_FILE, the log in use, and not on a log directory that
+    was changed in Settings but has not been saved yet.
+    """
+    if not read_log_lines():
+        message_box(stdscr, "Clear Log", ["The log is already empty."])
+        return
+
+    footer = "[Up/Down]: move  [CR]: select  [q]: cancel"
+    if menu(stdscr, "Are you sure?",
+            ["No, keep my log", "Yes, clear it"], footer=footer,
+            body=["This clears every entry in the pomodoro log:",
+                  LOG_FILE]) != 1:
+        return
+    if menu(stdscr, "Are you REALLY sure?",
+            ["No, keep my log", "Yes, permanently clear it"], footer=footer,
+            body=["All entries will be deleted. This cannot be undone."]) != 1:
+        return
+
+    if write_log_lines([]):
+        message_box(stdscr, "Confirmed Deletion", ["The log has been cleared."])
+    else:
+        message_box(stdscr, "Clear Log",
+                    ["Could not clear the log file.",
+                     f"Path: {LOG_FILE}",
+                     "Your entries were left unchanged."])
+
+
 def adjust_settings(stdscr, cfg: dict) -> dict:
     while True:
         options = [
@@ -975,6 +1021,7 @@ def adjust_settings(stdscr, cfg: dict) -> dict:
             f"Break duration (minutes): {cfg['break_minutes']}",
             f"Log directory: {cfg.get('log_dir', DEFAULT_LOG_DIR)}",
             f"Graphics: {'Unicode' if cfg.get('use_unicode', False) else 'ASCII'}",
+            "Clear pomodoro log",
             "Save and return",
         ]
         choice = menu(stdscr, "Settings", options,
@@ -1021,6 +1068,8 @@ def adjust_settings(stdscr, cfg: dict) -> dict:
         elif choice == 3:
             cfg["use_unicode"] = not cfg.get("use_unicode", False)
         elif choice == 4:
+            clear_log(stdscr)
+        elif choice == 5:
             save_config(cfg)
             message_box(stdscr, "Settings", [
                         "Saved."], footer="Press any key...")
