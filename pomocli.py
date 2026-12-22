@@ -21,7 +21,7 @@ import subprocess
 import sys
 import time
 from datetime import datetime
-from typing import List, Optional, Sequence
+from typing import List, NamedTuple, Optional, Sequence
 
 __version__ = "1.1.0"
 
@@ -634,11 +634,67 @@ UNICODE_ART = [
     "        ██████████        ",
 ]
 
+# Smaller tomatoes for windows too short (or narrow) for the full one.
+UNICODE_ART_MEDIUM = [
+    "        ░░        ",
+    "    ░░░░██░░░░    ",
+    "  ██▒▒▒▒░░▒▒▒▒██  ",
+    "██▓▓▒▒▒▒▒▒▒▒▒▒  ██",
+    "██▓▓▒▒▒▒▒▒▒▒▒▒▒▒██",
+    "██▓▓▒▒▒▒▒▒▒▒▒▒▒▒██",
+    "  ██▓▓▒▒▒▒▒▒▒▒██  ",
+    "    ██▓▓▓▓▓▓██    ",
+    "      ██████      ",
+]
+
+UNICODE_ART_SMALL = [
+    "    ░██░    ",
+    "  ██▒░░▒██  ",
+    "██▓▒▒▒▒▒ ▒██",
+    "██▓▓▒▒▒▒▒▒██",
+    "  ████████  ",
+]
+
 ASCII_ART = [
     " /\\_/\\ ",
     "( o.o )",
     " > ^ < ",
 ]
+
+
+class TimerLayout(NamedTuple):
+    """Screen rows for each part of the timer, plus the art that fits."""
+    label_y: int
+    task_y: int
+    time_y: int
+    bar_y: int
+    art_y: int
+    art: List[str]
+
+
+def timer_layout(h: int, w: int, use_unicode: bool) -> TimerLayout:
+    """
+    Fit the timer to an h x w window. The art matters more than the spacing:
+    take the largest version that fits with the blank lines removed, then put
+    the blank lines back only if that same art still fits with them. Art never
+    reaches the footer (rows h-3 and h-2) or the border; if nothing fits, it
+    is left out rather than clipped.
+    """
+    spaced = (2, 4, 6, 8, 10)
+    compact = (1, 2, 3, 4, 5)
+    if use_unicode:
+        candidates = [UNICODE_ART, UNICODE_ART_MEDIUM, UNICODE_ART_SMALL]
+    else:
+        candidates = [ASCII_ART]
+
+    for art in candidates:
+        if compact[-1] + len(art) <= h - 3 and len(art[0]) <= w - 2:
+            rows = spaced if spaced[-1] + len(art) <= h - 3 else compact
+            return TimerLayout(*rows, art)
+
+    # No art fits. Keep the text spaced out if it still clears the footer.
+    rows = spaced if spaced[-2] < h - 3 else compact
+    return TimerLayout(*rows, [])
 
 
 def run_timer(stdscr, seconds: int, label: str, task: str,
@@ -651,7 +707,6 @@ def run_timer(stdscr, seconds: int, label: str, task: str,
     `use_unicode` selects block glyphs vs. an ASCII-safe fallback.
     """
     fill_ch, empty_ch = ("█", "░") if use_unicode else ("#", "-")
-    art_lines = UNICODE_ART if use_unicode else ASCII_ART
     start = time.time()
     end = start + seconds
     bar_width = 30
@@ -676,7 +731,9 @@ def run_timer(stdscr, seconds: int, label: str, task: str,
 
             title_attr = curses.color_pair(
                 1) | curses.A_BOLD if curses.has_colors() else curses.A_BOLD
-            center_text(stdscr, 2, label, title_attr)
+            # Recomputed every tick so a window resize takes effect at once
+            layout = timer_layout(h, w, use_unicode)
+            center_text(stdscr, layout.label_y, label, title_attr)
 
             # Task line (new)
             task_line = f"Task: {task}"
@@ -684,19 +741,19 @@ def run_timer(stdscr, seconds: int, label: str, task: str,
             if len(task_line) > (w - 4):
                 task_line = task_line[: max(0, w - 7)] + "..."
             try:
-                stdscr.addstr(4, 2, task_line[: max(0, w - 4)])
+                stdscr.addstr(layout.task_y, 2, task_line[: max(0, w - 4)])
             except curses.error:
                 pass
 
-            center_text(stdscr, 6, f"{mins:02}:{secs:02} remaining")
+            center_text(stdscr, layout.time_y, f"{mins:02}:{secs:02} remaining")
             if use_unicode:
-                center_text(stdscr, 8, f"{bar} {int(percent * 100):3d}%")
+                center_text(stdscr, layout.bar_y, f"{bar} {int(percent * 100):3d}%")
             else:
-                center_text(stdscr, 8, f"[{bar}] {int(percent * 100):3d}%")
+                center_text(stdscr, layout.bar_y, f"[{bar}] {int(percent * 100):3d}%")
 
             # Render each line of the (Unicode or ASCII) art, centered
-            for i, line in enumerate(art_lines):
-                center_text(stdscr, 10 + i, line)
+            for i, line in enumerate(layout.art):
+                center_text(stdscr, layout.art_y + i, line)
 
             attr_footer = curses.color_pair(3) if curses.has_colors() else 0
             try:

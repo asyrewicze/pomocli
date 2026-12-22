@@ -174,6 +174,8 @@ Timer screen:
 - q to abort the active timer (logged as ABORT)
 - Enter to complete the Pomodoro early (logged as COMPLETE EARLY)
 
+The timer screen follows the window size, including live resizes. On short windows it closes up the blank lines, then switches to a smaller tomato. An 80x24 terminal shows the full one.
+
 Log viewer:
 - Up and Down arrows to move the selection
 - Page Up and Page Down to move by page
