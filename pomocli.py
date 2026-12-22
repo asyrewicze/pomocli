@@ -640,6 +640,52 @@ ASCII_ART = [
     " > ^ < ",
 ]
 
+UNICODE_ART_SMALL = [
+    "      ░░  ░░    ",
+    "  ░░██░░██░░░░  ",
+    "██▒▒▒▒░░░░▒▒▒▒██",
+    "██▓▓▒▒▒▒▒▒▒▒  ██",
+    "██▓▓▒▒▒▒▒▒▒▒▒▒██",
+    "  ██▓▓▓▓▒▒▒▒██  ",
+    "    ████████    ",
+]
+
+
+def _compute_timer_layout(h: int, w: int, use_unicode: bool) -> dict:
+    """Compute non-overlapping row positions for the timer screen at any terminal size."""
+    full_art = UNICODE_ART if use_unicode else ASCII_ART
+    footer_top = max(2, h - 3)
+    # Relaxed layout when there is comfortable vertical room
+    if h >= 10 + len(full_art) + 3 and w >= 68:
+        art = full_art
+        label_y, task_y, rem_y, bar_y, art_y = 2, 4, 6, 8, 10
+        single_footer = False
+    else:
+        # Compact mode: remove blank lines between header fields and reserve footer rows cleanly
+        label_y, task_y, rem_y, bar_y, art_y = 2, 3, 4, 5, 6
+        single_footer = (w < 68 or h < 24)
+        reserve = 2 if single_footer else 3
+        footer_top = max(art_y, h - reserve)
+        avail_art = max(0, footer_top - art_y)
+        if avail_art >= len(full_art):
+            art = full_art
+        elif use_unicode and avail_art >= len(UNICODE_ART_SMALL):
+            art = UNICODE_ART_SMALL
+        elif not use_unicode and avail_art >= len(ASCII_ART):
+            art = ASCII_ART
+        else:
+            art = []
+    return {
+        "label_y": label_y,
+        "task_y": task_y,
+        "rem_y": rem_y,
+        "bar_y": bar_y,
+        "art_y": art_y,
+        "art": art,
+        "footer_top": footer_top,
+        "single_footer": single_footer,
+    }
+
 
 def run_timer(stdscr, seconds: int, label: str, task: str,
               use_unicode: bool = False) -> bool:
@@ -651,10 +697,8 @@ def run_timer(stdscr, seconds: int, label: str, task: str,
     `use_unicode` selects block glyphs vs. an ASCII-safe fallback.
     """
     fill_ch, empty_ch = ("█", "░") if use_unicode else ("#", "-")
-    art_lines = UNICODE_ART if use_unicode else ASCII_ART
     start = time.time()
     end = start + seconds
-    bar_width = 30
 
     stdscr.nodelay(True)
     try:
@@ -668,48 +712,63 @@ def run_timer(stdscr, seconds: int, label: str, task: str,
 
             mins, secs = divmod(remaining, 60)
             percent = min(1.0, elapsed / seconds) if seconds > 0 else 1.0
+
+            h, w = stdscr.getmaxyx()
+            bar_width = min(30, max(8, w - 12))
             filled = int(bar_width * percent)
             bar = fill_ch * filled + empty_ch * (bar_width - filled)
+            layout = _compute_timer_layout(h, w, use_unicode)
 
             draw_frame(stdscr, "Pomodoro Timer")
-            h, w = stdscr.getmaxyx()
 
             title_attr = curses.color_pair(
                 1) | curses.A_BOLD if curses.has_colors() else curses.A_BOLD
-            center_text(stdscr, 2, label, title_attr)
+            center_text(stdscr, layout["label_y"], label, title_attr)
 
-            # Task line (new)
+            # Task line
             task_line = f"Task: {task}"
-            # Keep it from overflowing and avoid wrapping weirdness
             if len(task_line) > (w - 4):
                 task_line = task_line[: max(0, w - 7)] + "..."
-            try:
-                stdscr.addstr(4, 2, task_line[: max(0, w - 4)])
-            except curses.error:
-                pass
+            if layout["task_y"] < layout["footer_top"]:
+                try:
+                    stdscr.addstr(layout["task_y"], 2, task_line[: max(0, w - 4)])
+                except curses.error:
+                    pass
 
-            center_text(stdscr, 6, f"{mins:02}:{secs:02} remaining")
-            if use_unicode:
-                center_text(stdscr, 8, f"{bar} {int(percent * 100):3d}%")
-            else:
-                center_text(stdscr, 8, f"[{bar}] {int(percent * 100):3d}%")
+            if layout["rem_y"] < layout["footer_top"]:
+                center_text(stdscr, layout["rem_y"], f"{mins:02}:{secs:02} remaining")
+            if layout["bar_y"] < layout["footer_top"]:
+                if use_unicode:
+                    center_text(stdscr, layout["bar_y"], f"{bar} {int(percent * 100):3d}%")
+                else:
+                    center_text(stdscr, layout["bar_y"], f"[{bar}] {int(percent * 100):3d}%")
 
-            # Render each line of the (Unicode or ASCII) art, centered
-            for i, line in enumerate(art_lines):
-                center_text(stdscr, 10 + i, line)
+            # Render art only inside safe interior rows above the footer
+            for i, line in enumerate(layout["art"]):
+                row = layout["art_y"] + i
+                if row >= layout["footer_top"]:
+                    break
+                if len(line) <= max(0, w - 4):
+                    center_text(stdscr, row, line)
 
             attr_footer = curses.color_pair(3) if curses.has_colors() else 0
             try:
-                stdscr.addstr(
-                    h - 2, 2, "[q]: abort timer"[: w - 4], attr_footer)
-                stdscr.addstr(
-                    h - 3, 2, "[CR]: complete early"[: w - 4], attr_footer)
+                if layout["single_footer"]:
+                    stdscr.addstr(
+                        h - 2, 2, "[q]: abort  [CR]: complete early"[: max(0, w - 4)], attr_footer)
+                else:
+                    stdscr.addstr(
+                        h - 2, 2, "[q]: abort timer"[: max(0, w - 4)], attr_footer)
+                    stdscr.addstr(
+                        h - 3, 2, "[CR]: complete early"[: max(0, w - 4)], attr_footer)
             except curses.error:
                 pass
 
             stdscr.refresh()
 
             ch = stdscr.getch()
+            if ch == curses.KEY_RESIZE:
+                continue
             if ch in (ord("q"), ord("Q")):
                 return False
             if ch in (curses.KEY_ENTER, 10, 13):  # Enter key
