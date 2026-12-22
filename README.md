@@ -22,6 +22,7 @@ The application supports:
 - Loud, unmissable completion alerts
 - Viewing past sessions from a plain-text log, and correcting their task text
 - Editing work and break durations via an in-app settings menu
+- Clearing the log to start fresh
 
 Everything runs locally. Nothing phones home.
 
@@ -61,6 +62,9 @@ Everything runs locally. Nothing phones home.
 
 - Built-in log viewer  
   Scroll, page, and select through previous Pomodoros directly inside the terminal UI.
+
+- Clear the log  
+  Start fresh from **Settings → Clear pomodoro log**. It asks twice, with "No" selected both times.
 
 - Zero external dependencies  
   Uses only the Python standard library.
@@ -149,6 +153,9 @@ flowchart TD
     G1 --> G2{Choose setting}
     G2 -->|Work / Break minutes| G3["Update + clamp value"] --> G1
     G2 -->|Log directory| G4["Set path + create dir"] --> G1
+    G2 -->|Clear pomodoro log| G6{"Are you sure?<br/>(asked twice)"}
+    G6 -->|Yes, both times| G7["Empty the log"] --> G1
+    G6 -->|No / q| G1
     G2 -->|Save and return| G5["save_config()<br/>write config.json"] --> M
     G2 -->|q back| M
 ```
@@ -156,8 +163,8 @@ flowchart TD
 **Files touched at runtime**
 
 - `<base>/config.json` - read on load, written on Save. Base dir is `POMOCLI_DIR` if set, otherwise `~/.pomocli`.
-- `<log_dir>/pomocli_log.txt` - appended on every session transition, and rewritten in full when a task description is edited in the log viewer. `<log_dir>` defaults to the base dir and is configurable in Settings.
-- `<log_dir>/pomocli_log.txt.tmp` - exists only for the moment an edit is being written, then replaces the log in one atomic move. You will not normally see it.
+- `<log_dir>/pomocli_log.txt` - appended on every session transition, and rewritten in full when a task description is edited in the log viewer or the log is cleared from Settings. `<log_dir>` defaults to the base dir and is configurable in Settings.
+- `<log_dir>/pomocli_log.txt.tmp` - exists only for the moment an edit or a clear is being written, then replaces the log in one atomic move. You will not normally see it.
 
 Both parent directories are created automatically before any write, so the first run never fails on a missing folder.
 
