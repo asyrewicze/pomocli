@@ -23,7 +23,7 @@ import time
 from datetime import datetime
 from typing import List, NamedTuple, Optional, Sequence
 
-__version__ = "1.1.0"
+__version__ = "1.1.1"
 
 # Files
 # Base directory for PomoCLI's data. Override with the POMOCLI_DIR environment
