@@ -634,31 +634,23 @@ UNICODE_ART = [
     "        ██████████        ",
 ]
 
-# Smaller tomatoes for windows too short (or narrow) for the full one.
-UNICODE_ART_MEDIUM = [
-    "        ░░        ",
-    "    ░░░░██░░░░    ",
-    "  ██▒▒▒▒░░▒▒▒▒██  ",
-    "██▓▓▒▒▒▒▒▒▒▒▒▒  ██",
-    "██▓▓▒▒▒▒▒▒▒▒▒▒▒▒██",
-    "██▓▓▒▒▒▒▒▒▒▒▒▒▒▒██",
-    "  ██▓▓▒▒▒▒▒▒▒▒██  ",
-    "    ██▓▓▓▓▓▓██    ",
-    "      ██████      ",
-]
-
-UNICODE_ART_SMALL = [
-    "    ░██░    ",
-    "  ██▒░░▒██  ",
-    "██▓▒▒▒▒▒ ▒██",
-    "██▓▓▒▒▒▒▒▒██",
-    "  ████████  ",
-]
-
 ASCII_ART = [
     " /\\_/\\ ",
     "( o.o )",
     " > ^ < ",
+]
+
+# Stands in for the tomato on windows too small for it. The cat above is the
+# last resort when even this does not fit.
+COW_ART = [
+    "  (\\         /)  ",
+    "   \\\\_______//   ",
+    "(__   o   o   __)",
+    "   |         |   ",
+    "   |  .---.  |   ",
+    "   | ( o o ) |   ",
+    "    \\ '---' /    ",
+    "     '-----'     ",
 ]
 
 
@@ -683,7 +675,7 @@ def timer_layout(h: int, w: int, use_unicode: bool) -> TimerLayout:
     spaced = (2, 4, 6, 8, 10)
     compact = (1, 2, 3, 4, 5)
     if use_unicode:
-        candidates = [UNICODE_ART, UNICODE_ART_MEDIUM, UNICODE_ART_SMALL]
+        candidates = [UNICODE_ART, COW_ART, ASCII_ART]
     else:
         candidates = [ASCII_ART]
 
